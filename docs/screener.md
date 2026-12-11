@@ -155,7 +155,8 @@ days. The scan skips a market when Gamma shows either signal:
 - `event closed`: the parent event is closed, for example the award was
   announced or the game is over.
 - `resolution proposed`: a UMA resolution has been proposed, and possibly
-  disputed.
+  disputed. A V2 market reports no UMA status, so for it the signal is a
+  `resolutionStatus` other than `active`.
 
 Only candidates from the latest scan appear in the review queue and on
 Discover, so a market that stops qualifying leaves the queue at the next scan.

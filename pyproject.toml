@@ -4,7 +4,7 @@ version = "0"
 description = "A reward farmer for Polymarket, its web console and its order tools."
 requires-python = ">=3.11"
 dependencies = [
-    "py-clob-client-v2==1.1.0",
+    "py-clob-client-v2==1.2.2",
     "python-dotenv",
     "httpx[http2]",
     "websockets",

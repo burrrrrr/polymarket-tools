@@ -119,7 +119,7 @@ def place(client, conn, job, clock, stop):
                       f"it, and a restore runs within {limit.total_seconds() / 60:.0f} minutes "
                       f"of its confirmation or not at all: preview it again")
     planned = _planned(client, conn, job, clock())
-    lines, tick_of, unanswered = [], {}, 0
+    lines, terms_of, unanswered = [], {}, 0
     for line in planned:
         if stop.is_set() or unanswered == MAX_UNANSWERED_IN_A_ROW:
             why = ("the worker stopped" if stop.is_set() else
@@ -127,7 +127,7 @@ def place(client, conn, job, clock, stop):
             raise Stopped(f"{why} after {len(lines)} of {len(planned)} orders ({summary(lines)})")
         action, order_id, detail = line.action, None, line.reason
         if action is RestoreAction.WOULD_PLACE:
-            answer = _send(client, line, tick_of)
+            answer = _send(client, line, terms_of)
             if isinstance(answer, Posted):
                 action, order_id, unanswered = RestoreAction.PLACED, answer.order_id, 0
             elif isinstance(answer, Rejected):
@@ -165,13 +165,13 @@ def _key(order):
     return order.token_id, order.side, round(order.price, 6), order.remaining
 
 
-def _send(client, line, tick_of):
+def _send(client, line, terms_of):
     order = line.order.order
     try:
-        if order.market not in tick_of:
-            tick_of[order.market] = ticks.refresh(client, order.market, order.token_id)
+        if order.market not in terms_of:
+            terms_of[order.market] = ticks.refresh(client, order.market, order.token_id)
         signed = ticks.sign(client, order.token_id, order.side, order.price, line.size,
-                            order.expiration, tick_of[order.market])
+                            order.expiration, terms_of[order.market])
     except Exception as e:
         return Unsent(f"{type(e).__name__}: {e}")
     return orders.post(client, signed, GTD if order.expiration else GTC)

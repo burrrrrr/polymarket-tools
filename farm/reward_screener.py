@@ -1082,6 +1082,15 @@ def _string_list(value):
     return tuple(str(v) for v in value) if isinstance(value, list) else ()
 
 
+def _resolution_statuses(entry):
+    """UMA's statuses for the market, and after them the market's own status
+    once it is anything but "active". A v2 market reports its resolution
+    there and keeps the UMA list empty; a v1 market has no status of its own."""
+    own = entry.get("resolutionStatus")
+    moved = isinstance(own, str) and own not in ("", "active")
+    return _string_list(entry.get("umaResolutionStatuses")) + ((own,) if moved else ())
+
+
 def parse_gamma(entry):
     holding = entry.get("holdingRewardsEnabled")
     neg_risk = entry.get("negRisk")
@@ -1094,7 +1103,7 @@ def parse_gamma(entry):
         neg_risk=neg_risk if isinstance(neg_risk, bool) else None,
         slug=entry.get("slug") or None,
         event_closed=any(bool(e.get("closed")) for e in events) if events else None,
-        resolution_statuses=_string_list(entry.get("umaResolutionStatuses")),
+        resolution_statuses=_resolution_statuses(entry),
         event_slug=event.get("slug") or None,
         event_title=event.get("title") or None,
     )
@@ -1106,9 +1115,10 @@ def resolution_signal(info):
     Polymarket closes a market only once its on-chain resolution settles, so
     for a while a decided market stays active and accepting orders. Two
     Gamma fields give it away earlier: the parent event is closed once the
-    outcome is known (an award announced, a game over), and a UMA status
-    appears once someone proposes a resolution. Farming either is quoting
-    into a known outcome.
+    outcome is known (an award announced, a game over), and a resolution
+    status appears once someone proposes a resolution: UMA's on a v1 market,
+    the market's own leaving "active" on a v2 market. Farming either is
+    quoting into a known outcome.
     """
     if info is None:
         return None

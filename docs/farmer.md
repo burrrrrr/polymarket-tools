@@ -169,8 +169,9 @@ Each market is in one of seven states:
   check wins over a pause.
 - `RETIRED`: the market closed or stopped accepting orders, you no longer
   approve it, it reached its end date minus `--expiry-buffer-days`, or Gamma
-  shows it is already decided (its event closed or a resolution was
-  proposed; checked once a minute). The farmer's orders are cancelled. In live mode the
+  shows it is already decided (its event closed, a resolution was
+  proposed, or a V2 market's resolution status left `active`; checked once
+  a minute). The farmer's orders are cancelled. In live mode the
   database row becomes `retired` with a note. A row you rejected keeps its
   `rejected` status. Retirement wins over a pause. If you approve a retired
   market again after the farmer has seen it unapproved, the farmer manages it

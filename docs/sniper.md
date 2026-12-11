@@ -73,9 +73,11 @@ in these steps:
 1. It reads the token's book. If the tick is already at the target or finer,
    the watch closes as `missed` and never fires.
 2. It keeps that book's best bid and ask as the first quote.
-3. It reads what signing needs from the exchange, and signs the order for
-   the target tick ahead of time. It signs again every half second, because
-   a signed order carries its signing time, and it never sends a signature
+3. It reads what signing needs from the exchange: the token's market, and
+   that market's neg-risk flag and version. It signs the order for the
+   target tick ahead of time, and for Polymarket's Exchange V3 when the
+   market is a V2 market. It signs again every half second, because a
+   signed order carries its signing time, and it never sends a signature
    older than 2 seconds.
 
 If the book or the exchange cannot be read, the watch stays `armed`, its log

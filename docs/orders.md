@@ -117,8 +117,9 @@ What it places:
   filled when the snapshot was taken, cut to whole hundredths of a share. It
   never places the original size of a partly filled order.
 - **The same token, side, and price.** The worker reads each market's tick
-  once for the job. An order whose price is not a multiple of that tick is
-  not sent.
+  and version once for the job. An order whose price is not a multiple of
+  that tick is not sent. An order on a V2 market is signed for Polymarket's
+  Exchange V3, which is the only exchange the CLOB accepts it for.
 - **The same expiration.** An order with an expiration goes out
   good-til-date with that expiration. An order with none goes out
   good-til-cancelled.

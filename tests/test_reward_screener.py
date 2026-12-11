@@ -1037,6 +1037,25 @@ class ResolutionSignalTest(unittest.TestCase):
         self.assertEqual(resolution_signal(self.gamma(umaResolutionStatuses=["proposed"])),
                          "resolution proposed")
 
+    def test_a_v2_market_whose_own_status_is_active_or_absent_has_no_signal(self):
+        for status in ("active", None, "", 0):
+            with self.subTest(status=status):
+                info = self.gamma(resolutionStatus=status)
+                self.assertEqual(info.resolution_statuses, ())
+                self.assertIsNone(resolution_signal(info))
+
+    def test_a_v2_market_whose_own_status_left_active_means_decided(self):
+        for status in ("resolved", "proposed"):
+            with self.subTest(status=status):
+                info = self.gamma(resolutionStatus=status)
+                self.assertEqual(info.resolution_statuses, (status,))
+                self.assertEqual(resolution_signal(info), "resolution proposed")
+
+    def test_an_active_own_status_leaves_the_uma_statuses_as_they_are(self):
+        info = self.gamma(umaResolutionStatuses='["proposed", "disputed"]',
+                          resolutionStatus="active")
+        self.assertEqual(info.resolution_statuses, ("proposed", "disputed"))
+
     def test_missing_gamma_record_has_no_signal(self):
         self.assertIsNone(resolution_signal(None))
         self.assertIsNone(resolution_signal(parse_gamma({"slug": "m"})))

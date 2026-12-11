@@ -2442,19 +2442,19 @@ class BoundaryTest(unittest.TestCase):
                                           fm, saved))
 
     def test_rewards_need_a_listed_rate_and_a_max_spread(self):
-        info = MarketInfo((FAV, LONG), 0.085, 50.0, 0.001, False, True, False)
+        info = MarketInfo((FAV, LONG), 0.085, 50.0, 0.001, False, True, False, False)
         self.assertTrue(rewards_active(info, "0xc0nd", {"0xc0nd": 2.1}))
         self.assertTrue(rewards_active(info, "0xc0nd", None))
         self.assertFalse(rewards_active(info, "0xc0nd", {"0xother": 2.1}))
         self.assertFalse(rewards_active(info._replace(v=0.0), "0xc0nd", None))
 
     def test_a_pool_under_a_dollar_a_day_is_not_worth_farming(self):
-        info = MarketInfo((FAV, LONG), 0.085, 50.0, 0.001, False, True, False)
+        info = MarketInfo((FAV, LONG), 0.085, 50.0, 0.001, False, True, False, False)
         self.assertFalse(rewards_active(info, "0xc0nd", {"0xc0nd": 0.001}))
         self.assertTrue(rewards_active(info, "0xc0nd", {"0xc0nd": 1.0}))
 
     def test_rewards_end_when_the_listing_drops_the_market(self):
-        info = MarketInfo((FAV, LONG), 0.085, 20.0, 0.001, False, True, False)
+        info = MarketInfo((FAV, LONG), 0.085, 20.0, 0.001, False, True, False, False)
         self.assertFalse(rewards_active(info, "0xc0nd", {"0xother": 2.1}))
         self.assertTrue(rewards_active(info, "0xc0nd", None))
 
@@ -2626,7 +2626,7 @@ class HistoriesTest(unittest.TestCase):
 
 
 CID = "0xc0nd"
-INFO = MarketInfo((FAV, LONG), 0.035, 50.0, 0.001, False, True, False)
+INFO = MarketInfo((FAV, LONG), 0.035, 50.0, 0.001, False, True, False, False)
 METRICS = {"market": {"fav_token_id": FAV, "slug": "test-market", "question": "Test?",
                       "end_date": (NOW + timedelta(days=100)).isoformat(),
                       "fav_outcome": "No", "rate_per_day": 100.0}}
@@ -2750,6 +2750,15 @@ class FetchMarketInfosTest(unittest.TestCase):
         http, _ = gamma_api([GAMMA_ROW, shut])
         self.assertEqual(reward_farmer.fetch_market_infos(http, [CID, "0xshut", "0xnone"]),
                          {CID: INFO, "0xshut": INFO._replace(accepting_orders=False, closed=True)})
+
+    def test_only_a_v2_market_names_its_outcomes_by_position_id(self):
+        rows = [{**GAMMA_ROW, "conditionId": cid, **version}
+                for cid, version in (("0xv2", {"version": "v2"}), ("0xv1", {"version": "v1"}),
+                                     ("0xnone", {}), ("0xnew", {"version": "v3"}))]
+        http, _ = gamma_api(rows)
+        infos = reward_farmer.fetch_market_infos(http, [r["conditionId"] for r in rows])
+        self.assertEqual({cid: info.by_position for cid, info in infos.items()},
+                         {"0xv2": True, "0xv1": False, "0xnone": False, "0xnew": False})
 
 
 class RanAway(BaseException):
@@ -3742,6 +3751,11 @@ class BookRecordingTest(FarmerHarness):
 
 
 CID2, FAV2, LONG2 = "0xc0nd2", "fav-token-2", "long-token-2"
+
+
+def outcome(args):
+    """The outcome an order's arguments name, by token id or by position id."""
+    return args.token_id or args.position_id
 ME = "0xme"
 INFO2 = INFO._replace(token_ids=(FAV2, LONG2))
 
@@ -4016,7 +4030,7 @@ class LiveFarmerTest(FarmerHarness):
 
     def create_order(self, args, options):
         """Signs as the client does: never finer than the tick it has cached."""
-        cached = self.get_tick_size(args.token_id)
+        cached = self.get_tick_size(outcome(args))
         if float(options.tick_size) < float(cached):
             raise ValueError(f"invalid tick size ({options.tick_size}), "
                              f"minimum for the market is {cached}")
@@ -4025,15 +4039,15 @@ class LiveFarmerTest(FarmerHarness):
     def post_orders(self, batch, post_only):
         responses = []
         for item in batch:
-            order = item.order
-            if order.token_id in self.rejected_tokens:
+            order, token_id = item.order, outcome(item.order)
+            if token_id in self.rejected_tokens:
                 responses.append({"success": False, "errorMsg": "post-only order crosses"})
                 continue
             self.posted += 1
             order_id = f"o{self.posted}"
             self.resting[order_id] = {
-                "id": order_id, "market": self.market_of[order.token_id],
-                "asset_id": order.token_id, "side": order.side, "price": str(order.price),
+                "id": order_id, "market": self.market_of[token_id],
+                "asset_id": token_id, "side": order.side, "price": str(order.price),
                 "original_size": str(order.size), "size_matched": "0",
                 "expiration": str(order.expiration),
             }
@@ -4060,7 +4074,7 @@ class LiveFarmerTest(FarmerHarness):
         return {"canceled": list(order_ids), "not_canceled": {}}
 
     def posted_tokens(self):
-        return [sorted(item.order.token_id for item in c.args[0])
+        return [sorted(outcome(item.order) for item in c.args[0])
                 for c in self.client.post_orders.call_args_list]
 
     def test_orders_expire_at_the_end_date_override_less_the_expiry_buffer(self):
@@ -4187,6 +4201,25 @@ class LiveFarmerTest(FarmerHarness):
             raise httpx.ConnectError("down")
 
         self.assertEqual(self.favorite_asks_with_balance(down), ["51.76"])
+
+    def test_a_v2_markets_orders_name_their_outcomes_by_position_id(self):
+        self.infos.return_value = {CID: INFO, CID2: INFO2._replace(by_position=True)}
+        self.started_farmer(client=self.client).cycle()
+        named = {(c.args[0].token_id, c.args[0].position_id)
+                 for c in self.client.create_order.call_args_list}
+        self.assertEqual(named, {(FAV, None), (LONG, None), (None, FAV2), (None, LONG2)})
+        self.assertEqual(self.posted_tokens(), [sorted([FAV, LONG, FAV2, LONG2])])
+
+    def test_a_v2_markets_ask_is_sized_to_its_v2_balance(self):
+        self.infos.return_value = {CID: INFO, CID2: INFO2._replace(by_position=True)}
+        farm_db.save_inventory(self.ui, [(CID, None, (0.0, 0.0)), (CID2, None, (0.0, 0.0))],
+                               None, NOW)
+        reward_farmer.fetch_holdings.return_value = {FAV: (51.76, 0.95), FAV2: (51.76, 0.95)}
+        self.started_farmer(client=self.client).cycle()
+        asked = {c.args[0].token_id: str(c.args[0].asset_type)
+                 for c in self.client.get_balance_allowance.call_args_list
+                 if c.args[0].token_id}
+        self.assertEqual(asked, {FAV: "CONDITIONAL", FAV2: "CONDITIONAL-V2"})
 
     def test_a_failed_batch_alerts_each_market_in_it_with_its_own_count(self):
         self.client.post_orders.side_effect = httpx.ConnectError("down")

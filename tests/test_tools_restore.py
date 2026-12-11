@@ -159,10 +159,11 @@ class PlanTests(unittest.TestCase):
 
 
 class Venue:
-    def __init__(self, listing=(), answer=lambda signed: ACCEPT, tick="0.001"):
+    def __init__(self, listing=(), answer=lambda signed: ACCEPT, tick="0.001", v2=()):
         self.listing = listing
         self.answer = answer
         self.tick = tick
+        self.v2 = v2
         self.listed = 0
         self.markets_read = []
         self.signed = []
@@ -183,7 +184,7 @@ class Venue:
         self.markets_read.append(condition_id)
         if isinstance(self.tick, Exception):
             raise self.tick
-        return {"mts": self.tick}
+        return {"mts": self.tick, "v": "v2" if condition_id in self.v2 else "v1"}
 
     def get_tick_size(self, token_id):
         return self.tick
@@ -193,8 +194,8 @@ class Venue:
         return args
 
     def post_order(self, signed, order_type="GTC", post_only=False, defer_exec=False):
-        self.posts.append((signed.token_id, signed.side, signed.price, signed.size,
-                           signed.expiration, order_type, post_only))
+        self.posts.append((signed.token_id or signed.position_id, signed.side, signed.price,
+                           signed.size, signed.expiration, order_type, post_only))
         answer = self.answer(signed)
         self.after_post()
         if isinstance(answer, Exception):
@@ -377,6 +378,17 @@ class PlaceTests(Scratch):
         self.place(venue, [order("0xa", price=0.985), order("0xb", price=0.986),
                            order("0xc", MARKET_B, price=0.5)])
         self.assertEqual(venue.markets_read, [MARKET_A, MARKET_B])
+        self.assertEqual(actions(self.lines), [PLACED, PLACED, PLACED])
+
+    def test_an_order_on_a_v2_market_is_signed_by_position_id(self):
+        venue = Venue(v2={MARKET_B})
+        self.place(venue, [order("0xa"), order("0xb", MARKET_B, Side.SELL, expiration=FAR),
+                           order("0xc", MARKET_B, price=0.5)])
+        self.assertEqual([(signed.token_id, signed.position_id) for signed in venue.signed],
+                         [("token-aa", None), (None, "token-bb"), (None, "token-bb")])
+        self.assertEqual(venue.markets_read, [MARKET_A, MARKET_B])
+        self.assertEqual(venue.posts[1], ("token-bb", "SELL", 0.98, 100.0, int(FAR.timestamp()),
+                                          "GTD", True))
         self.assertEqual(actions(self.lines), [PLACED, PLACED, PLACED])
 
     def test_a_price_the_markets_tick_cannot_hold_is_not_sent(self):

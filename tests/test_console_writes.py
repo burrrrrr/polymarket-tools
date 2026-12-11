@@ -387,7 +387,7 @@ class FakeRemote:
 
     def info(self, condition_id):
         return reward_farmer.MarketInfo((f"tok-{condition_id}", "tok-long"), 0.035, 20.0,
-                                        0.001, False, True, False)
+                                        0.001, False, True, False, False)
 
     def totals(self):
         self.totals_gate.wait(5)

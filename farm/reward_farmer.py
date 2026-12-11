@@ -266,7 +266,6 @@ from farm.farm_db import EventKind, FillCursor, stamp
 from py_clob_client_v2.clob_types import (
     AssetType,
     BalanceAllowanceParams,
-    OrderArgsV2,
     OrderType,
     PartialCreateOrderOptions,
     PostOrdersV2Args,
@@ -306,7 +305,7 @@ from farm.reward_screener import (
     tick_decimals,
     value_quote,
 )
-from polymarket import region
+from polymarket import exchange, region
 from polymarket.books import Levels
 from polymarket.gamma import GAMMA_REQUEST_LIMIT, request_markets
 from polymarket.hosts import DATA_API_HOST
@@ -536,6 +535,8 @@ class FarmMarket(NamedTuple):
     # The adjusted midpoint of this cycle's book without our orders, set by
     # with_book_mid; None before a book is read and in a one-sided book.
     book_mid: Optional[float] = None
+    # Whether the market's outcomes are named by position id (exchange.by_position).
+    by_position: bool = False
 
     @property
     def worth(self):
@@ -761,6 +762,7 @@ class MarketInfo(NamedTuple):
     neg_risk: bool
     accepting_orders: bool
     closed: bool
+    by_position: bool
 
 
 class FarmConfig(NamedTuple):
@@ -2144,6 +2146,7 @@ def parse_market_info(entry):
         neg_risk=bool(entry.get("negRisk")),
         accepting_orders=bool(entry.get("acceptingOrders")),
         closed=bool(entry.get("closed")),
+        by_position=exchange.by_position(entry.get("version")),
     )
 
 
@@ -2196,6 +2199,7 @@ def farm_market(row, info, cfg, now):
         # A sole bid rests on the operator's view alone: a market following
         # the book has no price to hold it to while no other bid supports it.
         sole_bid=bool(row["sole_bid"]) and row["p_true"] is not None,
+        by_position=info.by_position,
     )
 
 
@@ -3398,8 +3402,8 @@ class Farmer:
                     i = a.intent if a.intent.side == BUY else self.sellable(fm, a.intent)
                     try:
                         order = self.client.create_order(
-                            OrderArgsV2(token_id=i.token_id, price=i.price, size=i.size,
-                                        side=i.side, expiration=expiration),
+                            exchange.order_args(i.token_id, fm.by_position, price=i.price,
+                                                size=i.size, side=i.side, expiration=expiration),
                             options,
                         )
                         signed.append((fm, i, order))
@@ -3442,9 +3446,12 @@ class Farmer:
         """The ask sized to the shares the CLOB holds of its token: the data
         API books each fill to the cent, so its position can overstate them.
         As planned when the balance cannot be read."""
+        # The CLOB keeps a v2 market's shares under an asset type of their own,
+        # which the SDK has no name for.
+        asset_type = "CONDITIONAL-V2" if fm.by_position else AssetType.CONDITIONAL
         try:
             resp = self.client.get_balance_allowance(BalanceAllowanceParams(
-                asset_type=AssetType.CONDITIONAL, token_id=intent.token_id))
+                asset_type=asset_type, token_id=intent.token_id))
             held = round_size_down(int(resp["balance"]) / 1e6)
         except Exception as e:
             log(f"Warning: {intent.slot.name} balance on {fm.label} unavailable ({e}); "
