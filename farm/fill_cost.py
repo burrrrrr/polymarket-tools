@@ -64,7 +64,7 @@ DISTANCES = (0.0, 0.0025, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.
 # the mid was back after 5.0, 7.2 and 7.6 days at 1, 1.5 and 2c.
 EXIT_DISTANCE = 0.01
 HISTORY_DAYS = 60.0
-# A sweep is measured against the minute mid at least this long before it
+# A sweep is measured against the mid at least this long before it
 # starts, so its own trades have not moved it yet.
 PRE_SWEEP_S = 60.0
 # Sweeps this close to the last counted one are one event: a burst of sweeps
@@ -221,7 +221,7 @@ DEFAULT_PRIOR = Prior(
 
 def make_history(hits: Iterable[Hit], mids, start, now, floor):
     """A market's History from its hits on favorite bids and the favorite's
-    minute mids, (unix t, price) sorted by t.
+    mids, (unix t, price) sorted by t.
 
     start is the unix time the trades behind the hits are complete from.
     Usable history runs from the latest of start, now - HISTORY_DAYS and the

@@ -33,8 +33,8 @@ fill histories.
 2. The first pass assesses every market, only to rank them. It costs fills
    from the fill prior the last scan stored (see
    [The fill-cost model](pricing.md#the-fill-cost-model)).
-3. Two sets of markets read their fill history, which is trades from the data
-   API and minute midpoints from the CLOB, up to nine requests a market:
+3. Two sets of markets read their fill history, which is trades and
+   five-minute midpoints from the data API, up to nine requests a market:
    - The top `--tape-markets` of that ranking.
    - 60 markets drawn at random from every market whose fills the first pass
      valued, kept or dropped as `fills cost more than the rewards`. The draw

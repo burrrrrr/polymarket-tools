@@ -230,15 +230,16 @@ that produced it. No fill under 53 days from resolution was replayed for the
 
 rate(d) comes from the market's fill history: its last 60 days of trades from
 the data API, the makers each trade filled included, and the favorite's
-minute midpoints from the CLOB. Trades that sold the favorite or bought the
-longshot hit favorite bids. Trades less than a minute apart chain into one
-sweep, for at most 10 minutes. A sweep counts at distance d when its deepest
-fill traded more than d below the midpoint a minute before it began, and that
-midpoint was at or above `--min-fav`. Sweeps within an hour of the last one
-counted are one event, because a burst fills a resting bid once. The data API
-serves only 2,000 rows of a market, so a busy market's history covers less
-than 60 days. Events are counted at 12 distances from 0 to 10c, and rate(d)
-runs in a straight line between them.
+midpoints, also from the data API, one every five minutes. The data API keeps
+minute midpoints for only about 8 days. Trades that sold the favorite or
+bought the longshot hit favorite bids. Trades less than a minute apart chain
+into one sweep, for at most 10 minutes. A sweep counts at distance d when its
+deepest fill traded more than d below the last midpoint a minute or more
+before it began, and that midpoint was at or above `--min-fav`. Sweeps within
+an hour of the last one counted are one event, because a burst fills a
+resting bid once. The data API serves only 2,000 trade rows of a market, so a
+busy market's history covers less than 60 days. Events are counted at 12
+distances from 0 to 10c, and rate(d) runs in a straight line between them.
 
 Few markets see enough sweeps to be rated on their own. A scan therefore
 pools the histories of a random sample of the markets it values into a
@@ -257,8 +258,8 @@ fewer, the stored prior stays. Until a scan stores one, a built-in prior fit fro
 256 markets in October 2026 stands in.
 
 The history also carries an exit clock. Each event counted 1c below the
-midpoint starts a clock, which stops at the first minute midpoint, a minute
-or more after the sweep began, back at or above the midpoint the sweep found.
+midpoint starts a clock, which stops at the first midpoint, a minute or more
+after the sweep began, back at or above the midpoint the sweep found.
 A clock still running when the history was read counts its time so far, and
 a scan pools the clocks into the prior. Fills were valued on that clock, as
 if a share sold once the midpoint was back, until the ask's sales were

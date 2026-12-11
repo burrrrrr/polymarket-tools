@@ -3,7 +3,7 @@ Backtest how the farmer prices its favorite bid against pricing that counts
 what a filled share is bought for and how deep the book is.
 
   fetch  read each market with book samples: its taker sells from LEAD_DAYS
-         before its first sample, and its favorite's minute mids to now
+         before its first sample, and its favorite's mids to now
   run    replay every DECISION_S of each market's book samples under each
          arm and score what the chosen bid earned
 
@@ -32,7 +32,7 @@ operator can pick the markets to leave to the book.
 
 Every arm's choice is scored by score(): the plan's reward over the
 interval, and each burst of the interval filling min(Q left, shares sold
-strictly under b), marked at the minute mid H after it, less carry. A filled
+strictly under b), marked at the mid H after it, less carry. A filled
 share is held for weeks, not H, so the report also nets each arm with the
 carry of the expected hold (expected_hold_s) in place of H's.
 """
@@ -106,7 +106,7 @@ EPS = 1e-9
 class Market(NamedTuple):
     """One market as the replay reads it: its farm terms (zones set per
     decision), its taker sells of the favorite from start, as fill_cost
-    Hits and chained into bursts, and its favorite's minute mids.
+    Hits and chained into bursts, and its favorite's mids.
     hit_mids is the first mid and the mid each hit's sweep would find: all
     of the mids that make_history's events and days read."""
 
@@ -1029,7 +1029,7 @@ def run_backtest(args):
 def fetch_market(http, listing, now):
     """One market's cache record: its sells over both /trades listings from
     LEAD_DAYS before its first sample, or from where the listings are
-    complete, and its mids from a minute mid before that to now, kept where
+    complete, and its mids from a mid before that to now, kept where
     they change and at the last point read."""
     cid, end = listing.condition_id, now.timestamp()
     every, every_from = reward_screener.fetch_trades(http, cid, False,

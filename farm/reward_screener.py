@@ -119,8 +119,10 @@ REWARDS_ATTEMPTS = 3
 # /trades pages read per listing: the newest 2,000 rows of a market.
 TRADES_PAGE = 1000
 TRADES_PAGES = 2
-# /prices-history rejects an interval over about 15 days.
+# /v2/prices-history rejects an interval over 15 days.
 MIDS_CHUNK_S = 14 * 86400
+# Five-minute mids, because minute buckets reach back only about 8 days.
+MIDS_BUCKET_S = 300
 # Mids are read from this long before a history starts, so a quiet stretch
 # with no mid point does not push the start later.
 MIDS_LEAD_S = 3600
@@ -1412,21 +1414,18 @@ def fetch_trades(http, condition_id, taker_only, cutoff, timeout=20):
 
 
 def fetch_mids(http, token_id, start, end, timeout=20):
-    """The token's minute mids [(unix t, price)] from start to end, sorted,
-    read in MIDS_CHUNK_S chunks; raises on a failed read."""
+    """The token's five-minute mids [(unix t, price)] from start to end,
+    sorted, read in MIDS_CHUNK_S chunks; raises on a failed read."""
     mids = set()
     for lo in range(int(start), int(end), MIDS_CHUNK_S):
-        data = get_with_retry(
-            http, f"{CLOB_HOST}/prices-history",
-            {"market": token_id, "startTs": lo, "endTs": min(int(end), lo + MIDS_CHUNK_S),
-             "fidelity": 1},
-            timeout,
-        ).json()
-        for point in (data.get("history") if isinstance(data, dict) else None) or []:
-            if isinstance(point, dict):
-                t, p = as_float(point.get("t")), as_float(point.get("p"))
-                if t is not None and p is not None:
-                    mids.add((t, p))
+        params = {"tokenId": token_id, "start": lo, "end": min(int(end), lo + MIDS_CHUNK_S),
+                  "bucketSeconds": MIDS_BUCKET_S}
+        for rows in get_pages(http, f"{DATA_API_HOST}/v2/prices-history", params, timeout):
+            for row in rows:
+                if isinstance(row, dict):
+                    t, p = as_float(row.get("timestamp")), as_float(row.get("price"))
+                    if t is not None and p is not None:
+                        mids.add((t, p))
     return sorted(mids)
 
 

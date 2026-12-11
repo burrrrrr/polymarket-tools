@@ -451,7 +451,7 @@ class ReportTest(unittest.TestCase):
 FAV = "fav"
 FIRST_TRADE = NOW.timestamp() - 100 * DAY
 EXIT_READ = NOW - timedelta(days=2)
-# The minute mids the API would serve, where they change and at each edge.
+# The mids the API would serve, where they change and at each edge.
 RAW_MIDS = [(FIRST_TRADE - DAY, 0.95), (FIRST_TRADE - 1800, 0.95),
             (NOW.timestamp() - 60 * DAY, 0.94), (EXIT_READ.timestamp() - 30, 0.94),
             (NOW.timestamp() - DAY, 0.93), (NOW.timestamp() - 600, 0.93)]

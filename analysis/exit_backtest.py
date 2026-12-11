@@ -548,7 +548,7 @@ def sample(conn, limit=250):
 
 def fetch_market(http, market, now):
     """One market's cache record: its buy tape over both /trades listings and
-    its minute mids from where the tape is complete."""
+    its mids from where the tape is complete."""
     cid, fav = market["condition_id"], market["fav_token_id"]
     cutoff = now.timestamp() - FETCH_DAYS * DAY_S
     every, every_from = reward_screener.fetch_trades(http, cid, False, cutoff)

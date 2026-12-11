@@ -1199,7 +1199,7 @@ def hourly_mids(price, days=70):
 
 def history_api(all_pages, taker_pages=(), mids=(), statuses=()):
     """An httpx client serving /v2/trades pages by takerOnly and cursor, and
-    the mids inside each /prices-history interval, after statuses."""
+    the mids inside each /v2/prices-history interval, after statuses."""
     calls = []
 
     def handle(request):
@@ -1207,11 +1207,12 @@ def history_api(all_pages, taker_pages=(), mids=(), statuses=()):
         if len(calls) <= len(statuses) and statuses[len(calls) - 1] == 429:
             return httpx.Response(429, headers={"retry-after": "2"})
         params = request.url.params
-        if request.url.path == "/prices-history":
-            lo, hi = int(params["startTs"]), int(params["endTs"])
-            return httpx.Response(200, json={"history": [
-                {"t": t, "p": p} for t, p in mids
-                if not isinstance(t, (int, float)) or lo <= t <= hi]})
+        if request.url.path == "/v2/prices-history":
+            lo, hi = int(params["start"]), int(params["end"])
+            return httpx.Response(200, json={
+                "data": [{"timestamp": t, "price": p, "resolution_seconds": 300}
+                         for t, p in mids if not isinstance(t, (int, float)) or lo <= t <= hi],
+                "pagination": {"has_more": False, "next_cursor": None}})
         pages = taker_pages if params["takerOnly"] == "true" else all_pages
         index = int(params.get("cursor", 0))
         more = index + 1 < len(pages)
@@ -1234,7 +1235,7 @@ class FetchReadTest(unittest.TestCase):
         history = reward_screener.fetch_read(http, "0xc0nd", FAV_TOKEN, HISTORY_NOW,
                                              0.90).history
         self.assertEqual([p["takerOnly"] for p in listed(calls, "/v2/trades")], ["false", "true"])
-        self.assertEqual(calls[-1].url.path, "/prices-history")
+        self.assertEqual(calls[-1].url.path, "/v2/prices-history")
         reach = [history.events[fill_cost.DISTANCES.index(d)] for d in (0.02, 0.03)]
         self.assertEqual(reach, [1, 0])
         self.assertAlmostEqual(history.days, 60.0)
@@ -1247,7 +1248,7 @@ class FetchReadTest(unittest.TestCase):
         old = [priced("BUY", FAV_TOKEN, 0.96, tx="0xc", wallet="0xt", seconds_ago=61 * DAY_S)]
         http, calls = history_api([hit + buy + ask + old], [hit + buy + old], hourly_mids(0.96))
         read = reward_screener.fetch_read(http, "0xc0nd", FAV_TOKEN, HISTORY_NOW, 0.90)
-        self.assertEqual([c.url.path for c in calls], ["/v2/trades"] * 2 + ["/prices-history"] * 5)
+        self.assertEqual([c.url.path for c in calls], ["/v2/trades"] * 2 + ["/v2/prices-history"] * 5)
         start = HISTORY_NOW.timestamp() - 60 * DAY_S
         self.assertEqual((read.tape.read_at, read.tape.first_at), (HISTORY_NOW, start))
         self.assertEqual(read.tape.sweeps,
@@ -1256,12 +1257,13 @@ class FetchReadTest(unittest.TestCase):
     def test_mids_are_read_in_chunks_of_at_most_fourteen_days(self):
         http, calls = history_api([[]], [[]], hourly_mids(0.96))
         reward_screener.fetch_read(http, "0xc0nd", FAV_TOKEN, HISTORY_NOW, 0.90)
-        chunks = [(int(p["startTs"]), int(p["endTs"])) for p in listed(calls, "/prices-history")]
+        mids = listed(calls, "/v2/prices-history")
+        chunks = [(int(p["start"]), int(p["end"])) for p in mids]
         self.assertEqual(len(chunks), 5)
         self.assertTrue(all(0 < hi - lo <= 14 * DAY_S for lo, hi in chunks), chunks)
         self.assertEqual([lo for lo, _ in chunks[1:]], [hi for _, hi in chunks[:-1]])
         self.assertEqual(chunks[-1][1], int(HISTORY_NOW.timestamp()))
-        self.assertEqual(listed(calls, "/prices-history")[0]["fidelity"], "1")
+        self.assertEqual((mids[0]["tokenId"], mids[0]["bucketSeconds"]), (FAV_TOKEN, "300"))
 
     def test_mids_repeated_across_chunks_or_malformed_are_read_once_or_dropped(self):
         end = int(HISTORY_NOW.timestamp())
@@ -1270,6 +1272,20 @@ class FetchReadTest(unittest.TestCase):
         http, _ = history_api([[]], mids=mids)
         self.assertEqual(reward_screener.fetch_mids(http, FAV_TOKEN, start, end),
                          [(start + 9, 0.94), (start + 14 * DAY_S, 0.95)])
+
+    def test_mids_are_read_from_every_page_of_a_chunk(self):
+        end = int(HISTORY_NOW.timestamp())
+        pages = {None: ([(end - 600, 0.95)], "1"), "1": ([(end - 300, 0.96)], None)}
+
+        def handle(request):
+            rows, cursor = pages[request.url.params.get("cursor")]
+            return httpx.Response(200, json={
+                "data": [{"timestamp": t, "price": p} for t, p in rows],
+                "pagination": {"has_more": bool(cursor), "next_cursor": cursor}})
+
+        http = httpx.Client(transport=httpx.MockTransport(handle))
+        self.assertEqual(reward_screener.fetch_mids(http, FAV_TOKEN, end - DAY_S, end),
+                         [(end - 600, 0.95), (end - 300, 0.96)])
 
     def test_a_listing_cut_by_the_row_cap_is_complete_only_from_its_oldest_row(self):
         # 2,000 rows reaching back 10 days: the taker rows are then read only
@@ -1287,7 +1303,8 @@ class FetchReadTest(unittest.TestCase):
         self.assertAlmostEqual(read.history.days, 10.0)
         oldest = HISTORY_NOW.timestamp() - 10 * DAY_S
         self.assertEqual((read.tape.first_at, len(read.tape.sweeps)), (oldest, 241))
-        self.assertEqual(int(listed(calls, "/prices-history")[0]["startTs"]), int(oldest - 60 - 3600))
+        self.assertEqual(int(listed(calls, "/v2/prices-history")[0]["start"]),
+                         int(oldest - 60 - 3600))
 
     def test_a_full_page_reaching_past_the_cutoff_is_complete_from_the_cutoff(self):
         page = [priced("BUY", FAV_TOKEN, 0.97, seconds_ago=3600 * n) for n in range(1000)]
